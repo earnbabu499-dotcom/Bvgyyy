@@ -1,0 +1,583 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Satyam Care | Premium Digital Healthcare</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Plus Jakarta Sans', sans-serif; -webkit-font-smoothing: antialiased; }
+        .glass-morphism {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(15px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        @keyframes pulse-ring {
+            0% { transform: scale(.33); }
+            80%, 100% { opacity: 0; }
+        }
+        .pulse-button::before {
+            content: '';
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background-color: inherit;
+            border-radius: inherit;
+            animation: pulse-ring 1.5s cubic-bezier(0.455, 0.03, 0.515, 0.955) infinite;
+        }
+        ::-webkit-scrollbar {
+          width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+          background: #f8fafc;
+        }
+        ::-webkit-scrollbar-thumb {
+          background: #e2e8f0;
+          border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+          background: #cbd5e1;
+        }
+        input::placeholder {
+            font-weight: 500;
+        }
+        .animate-bounce-short {
+            animation: bounce 1s infinite;
+        }
+        @keyframes bounce {
+            0%, 100% { transform: translateY(-5%); animation-timing-function: cubic-bezier(0.8,0,1,1); }
+            50% { transform: none; animation-timing-function: cubic-bezier(0,0,0.2,1); }
+        }
+    </style>
+    <!-- Babel for JSX support in HTML -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script type="importmap">
+    {
+      "imports": {
+        "react-dom": "https://esm.sh/react-dom@^19.2.3",
+        "react-dom/client": "https://esm.sh/react-dom@^19.2.3/client",
+        "lucide-react": "https://esm.sh/lucide-react@^0.562.0",
+        "react": "https://esm.sh/react@^19.2.3",
+        "@google/genai": "https://esm.sh/@google/genai@^1.38.0"
+      }
+    }
+    </script>
+<link rel="stylesheet" href="/index.css">
+</head>
+<body class="bg-[#f8fafc]">
+    <div id="root"></div>
+    
+    <script type="text/babel" data-type="module">
+        import React, { useState, useEffect, useRef } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { 
+          Search, ShoppingCart, User, MessageCircle, Phone, 
+          Plus, X, Send, PhoneCall, PhoneOff, Settings, 
+          Package, Activity, ShieldCheck, Heart, ChevronRight,
+          Stethoscope, Thermometer, Pill, Beaker, Trash2, CheckCircle,
+          Menu, Minus, CreditCard, ExternalLink, Star, MapPin, Navigation,
+          Truck, Box, Clock, HeartPulse, Sparkles, SearchSlash, ChevronDown,
+          LayoutGrid, Home as HomeIcon, LogOut, ClipboardList, MapPinned,
+          Droplet, Zap, UserCircle
+        } from 'lucide-react';
+        import { GoogleGenAI, Modality } from '@google/genai';
+
+        // --- Initial Data ---
+        const INITIAL_PRODUCTS = [
+          { id: '1', name: 'Dolo 650mg - Strip of 15', price: 32, originalPrice: 40, category: 'Medicines', description: 'Used for fever and mild to moderate pain relief.', image: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=400&h=400&fit=crop', rating: 4.8, reviews: 1240 },
+          { id: '2', name: 'HealthKart Multivitamin', price: 499, originalPrice: 750, category: 'Supplements', description: 'With Probiotics & Amino Acids, 60 Tablets.', image: 'https://images.unsplash.com/photo-1616671285442-1050519965d0?w=400&h=400&fit=crop', rating: 4.5, reviews: 856 },
+          { id: '3', name: 'Omron Digital BP Monitor', price: 1850, originalPrice: 2400, category: 'Devices', description: 'Automatic Blood Pressure Monitor.', image: 'https://images.unsplash.com/photo-1590812220456-9d6e409b3074?w=400&h=400&fit=crop', rating: 4.9, reviews: 3210 },
+          { id: '4', name: 'N95 Medical Mask (Pack of 5)', price: 299, originalPrice: 500, category: 'Care', description: 'High filtration efficacy.', image: 'https://images.unsplash.com/photo-1583947581924-860bda6a26df?w=400&h=400&fit=crop', rating: 4.7, reviews: 198 },
+        ];
+
+        // --- Audio Utils ---
+        function decode(base64) {
+          const binaryString = atob(base64);
+          const bytes = new Uint8Array(binaryString.length);
+          for (let i = 0; i < binaryString.length; i++) bytes[i] = binaryString.charCodeAt(i);
+          return bytes;
+        }
+        async function decodeAudioData(data, ctx, sampleRate, numChannels) {
+          const dataInt16 = new Int16Array(data.buffer);
+          const frameCount = dataInt16.length / numChannels;
+          const buffer = ctx.createBuffer(numChannels, frameCount, sampleRate);
+          for (let channel = 0; channel < numChannels; channel++) {
+            const channelData = buffer.getChannelData(channel);
+            for (let i = 0; i < frameCount; i++) channelData[i] = dataInt16[i * numChannels + channel] / 32768.0;
+          }
+          return buffer;
+        }
+        function encode(bytes) {
+          let binary = '';
+          for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+          return btoa(binary);
+        }
+
+        const SatyamCareApp = () => {
+          const [activeTab, setActiveTab] = useState('store'); // 'store', 'categories', 'profile', 'admin', 'success'
+          const [products, setProducts] = useState(INITIAL_PRODUCTS);
+          const [cart, setCart] = useState([]);
+          const [orders, setOrders] = useState([]);
+          const [isCartOpen, setIsCartOpen] = useState(false);
+          const [searchQuery, setSearchQuery] = useState('');
+          const [isSearchActive, setIsSearchActive] = useState(false);
+          const [selectedCategory, setSelectedCategory] = useState('All');
+          
+          const [manualAddress, setManualAddress] = useState('Flat 402, Satyam Residency, Sector 15, Vashi, Navi Mumbai - 400703');
+          const [isLiveActive, setIsLiveActive] = useState(false);
+
+          const [isChatOpen, setIsChatOpen] = useState(false);
+          const [chatMessages, setChatMessages] = useState([]);
+          const [chatInput, setChatInput] = useState('');
+          const [isCallRequesting, setIsCallRequesting] = useState(false);
+          const [isCallActive, setIsCallActive] = useState(false);
+          const [adminHasIncomingCall, setAdminHasIncomingCall] = useState(false);
+
+          const inputAudioContextRef = useRef(null);
+          const outputAudioContextRef = useRef(null);
+          const nextStartTimeRef = useRef(0);
+          const sessionRef = useRef(null);
+
+          const categories = ['All', 'Medicines', 'Devices', 'Supplements', 'Care'];
+
+          const hideNavigation = isSearchActive || searchQuery.length > 0;
+
+          const filteredProducts = products.filter(p => {
+            const query = searchQuery.toLowerCase();
+            const matchesSearch = p.name.toLowerCase().includes(query) || p.category.toLowerCase().includes(query);
+            const matchesCategory = selectedCategory === 'All' || p.category === selectedCategory;
+            return matchesSearch && matchesCategory;
+          });
+
+          const addToCart = (product) => {
+            setCart(prev => {
+              const existing = prev.find(item => item.id === product.id);
+              if (existing) return prev.map(item => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item);
+              return [...prev, { ...product, quantity: 1 }];
+            });
+            setIsCartOpen(true);
+          };
+
+          const updateQuantity = (id, delta) => {
+            setCart(prev => prev.map(item => item.id === id ? { ...item, quantity: Math.max(1, item.quantity + delta) } : item));
+          };
+
+          const removeFromCart = (id) => setCart(prev => prev.filter(item => item.id !== id));
+          const cartTotal = cart.reduce((acc, item) => acc + (item.price * item.quantity), 0);
+
+          const handlePlaceOrder = () => {
+            if (cart.length === 0) return;
+            const newOrder = {
+              id: 'SAT' + Date.now().toString().slice(-8),
+              date: new Date().toLocaleDateString(),
+              items: [...cart],
+              total: cartTotal,
+              status: 'Confirmed',
+              address: manualAddress
+            };
+            setOrders([newOrder, ...orders]);
+            setCart([]);
+            setActiveTab('success');
+          };
+
+          const sendChatMessage = async () => {
+            if (!chatInput.trim()) return;
+            const userMsg = chatInput;
+            setChatInput('');
+            setChatMessages(prev => [...prev, { role: 'user', text: userMsg }]);
+            try {
+              const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+              const response = await ai.models.generateContent({
+                model: 'gemini-3-flash-preview',
+                contents: userMsg,
+              });
+              setChatMessages(prev => [...prev, { role: 'bot', text: response.text }]);
+            } catch (err) { setChatMessages(prev => [...prev, { role: 'bot', text: "Error connecting to expert." }]); }
+          };
+
+          const startAudioSession = async () => {
+            try {
+              const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+              inputAudioContextRef.current = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+              outputAudioContextRef.current = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+              const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+              sessionRef.current = await ai.live.connect({
+                model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+                callbacks: {
+                  onopen: () => {
+                    const source = inputAudioContextRef.current.createMediaStreamSource(stream);
+                    const scriptProcessor = inputAudioContextRef.current.createScriptProcessor(4096, 1, 1);
+                    scriptProcessor.onaudioprocess = (e) => {
+                      const inputData = e.inputBuffer.getChannelData(0);
+                      const int16 = new Int16Array(inputData.length);
+                      for (let i = 0; i < inputData.length; i++) int16[i] = inputData[i] * 32768;
+                      sessionRef.current.sendRealtimeInput({ media: { data: encode(new Uint8Array(int16.buffer)), mimeType: 'audio/pcm;rate=16000' } });
+                    };
+                    source.connect(scriptProcessor);
+                    scriptProcessor.connect(inputAudioContextRef.current.destination);
+                  },
+                  onmessage: async (m) => {
+                    const audioData = m.serverContent?.modelTurn?.parts?.[0]?.inlineData?.data;
+                    if (audioData) {
+                      const ctx = outputAudioContextRef.current;
+                      nextStartTimeRef.current = Math.max(nextStartTimeRef.current, ctx.currentTime);
+                      const buffer = await decodeAudioData(decode(audioData), ctx, 24000, 1);
+                      const src = ctx.createBufferSource();
+                      src.buffer = buffer; src.connect(ctx.destination);
+                      src.start(nextStartTimeRef.current);
+                      nextStartTimeRef.current += buffer.duration;
+                    }
+                  }
+                },
+                config: { responseModalities: [Modality.AUDIO] }
+              });
+            } catch (err) { setIsCallActive(false); }
+          };
+
+          const initiateCall = () => {
+            setIsCallRequesting(true);
+            setTimeout(() => { setIsCallRequesting(false); setAdminHasIncomingCall(true); }, 2000);
+          };
+
+          const endCall = () => {
+            setIsCallActive(false); setIsCallRequesting(false); setAdminHasIncomingCall(false);
+            if (sessionRef.current) sessionRef.current.close();
+            [inputAudioContextRef.current, outputAudioContextRef.current].forEach(ctx => ctx?.close());
+          };
+
+          const handleAddProduct = (e) => {
+            e.preventDefault();
+            const formData = new FormData(e.currentTarget);
+            const newP = {
+              id: Date.now().toString(),
+              name: formData.get('name'),
+              price: Number(formData.get('price')),
+              originalPrice: Number(formData.get('price')) * 1.2,
+              category: formData.get('category'),
+              description: 'Authentic stock.',
+              image: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=400&h=400&fit=crop'
+            };
+            setProducts([newP, ...products]);
+            e.currentTarget.reset();
+          };
+
+          return (
+            <div className="min-h-screen bg-[#f8fafc] flex flex-col font-sans text-slate-900 pb-20 md:pb-0">
+              <header className="sticky top-0 z-50 bg-white shadow-sm border-b">
+                <div className="max-w-7xl mx-auto px-4 md:px-6 h-18 flex items-center justify-between gap-6 py-4">
+                  <div className={`items-center gap-3 cursor-pointer group ${hideNavigation ? 'hidden sm:flex opacity-50' : 'flex'}`} onClick={() => {setActiveTab('store'); setSearchQuery('');}}>
+                    <div className="bg-[#2563eb] p-2 rounded-xl text-white shadow-lg shadow-blue-500/20"><HeartPulse size={24}/></div>
+                    <h1 className="text-xl font-black tracking-tight hidden lg:block">SATYAM<span className="text-[#2563eb]">CARE</span></h1>
+                  </div>
+
+                  <div className="flex-1 max-w-2xl relative">
+                    <input 
+                      type="text" placeholder="Search medicines, supplements..." 
+                      className={`w-full h-12 pl-12 pr-12 rounded-2xl border bg-slate-50 focus:bg-white focus:ring-4 focus:ring-blue-100 transition-all outline-none ${hideNavigation ? 'border-blue-500 shadow-md shadow-blue-100' : ''}`}
+                      value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
+                      onFocus={() => setIsSearchActive(true)} onBlur={() => setTimeout(()=>setIsSearchActive(false), 200)}
+                    />
+                    <Search className={`absolute left-4 top-1/2 -translate-y-1/2 transition-colors ${hideNavigation ? 'text-blue-500' : 'text-slate-400'}`} size={20}/>
+                  </div>
+
+                  <div className={`flex items-center gap-4 md:gap-7 transition-all ${hideNavigation ? 'opacity-30 pointer-events-none' : ''}`}>
+                    <button onClick={() => setActiveTab('admin')} className="hidden lg:flex items-center gap-2 text-xs font-bold text-slate-500 hover:text-blue-600 transition-colors"><Settings size={15}/> Admin Hub</button>
+                    <button onClick={() => setIsCartOpen(true)} className="relative p-2.5 bg-slate-50 rounded-xl hover:bg-blue-50 transition-colors">
+                      <ShoppingCart size={20} className="text-[#2563eb]"/>
+                      {cart.length > 0 && <span className="absolute -top-1 -right-1 bg-red-500 text-[10px] w-5 h-5 rounded-full flex items-center justify-center text-white font-bold border-2 border-white">{cart.length}</span>}
+                    </button>
+                  </div>
+                </div>
+              </header>
+
+              <main className="flex-1 max-w-7xl mx-auto w-full p-3 md:p-8">
+                {activeTab === 'store' && (
+                  <div className="space-y-12 animate-in fade-in duration-500">
+                    {!searchQuery && (
+                      <section className="bg-[#0f172a] rounded-[2.5rem] h-56 md:h-80 relative flex items-center px-8 md:px-20 text-white overflow-hidden shadow-2xl">
+                        <div className="z-10 max-w-xl">
+                           <h2 className="text-3xl md:text-5xl font-black mb-5 leading-tight">Your Health,<br/>In Safe Hands.</h2>
+                           <button onClick={() => setActiveTab('categories')} className="bg-[#2563eb] hover:bg-blue-600 text-white font-black px-10 py-3.5 rounded-2xl text-xs uppercase tracking-widest transition-all active:scale-95 shadow-lg shadow-blue-500/30">Shop By Department</button>
+                        </div>
+                        <img src="https://images.unsplash.com/photo-1576091160550-2173dad99901?w=800" className="absolute top-0 right-0 w-1/2 h-full object-cover opacity-20 grayscale pointer-events-none" />
+                      </section>
+                    )}
+
+                    <section className="space-y-8">
+                      <div className="flex items-center justify-between">
+                         <h3 className="text-2xl font-black text-slate-800 tracking-tight">
+                            {searchQuery ? `Results for "${searchQuery}"` : selectedCategory === 'All' ? 'Essential Health' : `${selectedCategory} Collection`}
+                         </h3>
+                      </div>
+                      
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-8">
+                        {filteredProducts.map(p => (
+                          <div key={p.id} className="group bg-white border border-slate-100 rounded-[2.5rem] p-5 transition-all hover:shadow-2xl">
+                            <div className="aspect-square mb-6 bg-slate-50 rounded-[2rem] flex items-center justify-center p-8 relative">
+                              <img src={p.image} className="max-h-full mix-blend-multiply group-hover:scale-110 transition-transform duration-500" />
+                            </div>
+                            <h4 className="font-bold text-slate-800 line-clamp-2 mb-3 h-10 group-hover:text-blue-600 transition-colors">{p.name}</h4>
+                            <div className="flex items-baseline gap-2 mb-5">
+                                <p className="text-2xl font-black">₹{p.price}</p>
+                                <p className="text-xs text-slate-300 line-through">₹{p.originalPrice}</p>
+                            </div>
+                            <button onClick={() => addToCart(p)} className="w-full bg-slate-900 text-white py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-blue-600 shadow-lg transition-all">Add To Cart</button>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  </div>
+                )}
+
+                {activeTab === 'categories' && (
+                  <div className="max-w-5xl mx-auto space-y-12 animate-in slide-in-from-bottom duration-500 py-10">
+                    <div className="text-center">
+                      <h2 className="text-3xl font-black tracking-tight text-slate-800 mb-2">Our Departments</h2>
+                      <p className="text-slate-400 font-medium">Curated healthcare essentials for you</p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+                      {categories.slice(1).map(cat => {
+                        const s = {
+                          Medicines: { color: 'bg-blue-600', icon: <Pill size={40}/> },
+                          Devices: { color: 'bg-slate-900', icon: <Thermometer size={40}/> },
+                          Supplements: { color: 'bg-emerald-600', icon: <Beaker size={40}/> },
+                          Care: { color: 'bg-rose-600', icon: <Heart size={40}/> }
+                        }[cat];
+                        return (
+                          <button key={cat} onClick={() => { setSelectedCategory(cat); setActiveTab('store'); }} className="group bg-white border border-slate-100 rounded-[3rem] p-12 flex flex-col items-center hover:shadow-2xl hover:-translate-y-2 transition-all">
+                            <div className={`w-24 h-24 rounded-[2rem] flex items-center justify-center mb-6 text-white ${s.color} shadow-xl group-hover:scale-110 transition-transform`}>{s.icon}</div>
+                            <span className="text-xl font-black uppercase tracking-widest text-slate-800">{cat}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'profile' && (
+                   <div className="max-w-4xl mx-auto space-y-10 animate-in fade-in duration-500 py-6 md:py-10 px-4">
+                      {/* Account Card */}
+                      <div className="bg-white rounded-[3rem] border border-slate-100 p-8 md:p-12 shadow-xl shadow-slate-100 flex flex-col md:flex-row items-center gap-10">
+                         <div className="w-32 h-32 bg-slate-900 rounded-[3rem] flex items-center justify-center text-white text-5xl font-black shadow-2xl border-4 border-white">SJ</div>
+                         <div className="flex-1 text-center md:text-left">
+                            <h2 className="text-3xl font-black text-slate-800 tracking-tight">Satyam Jain</h2>
+                            <p className="text-slate-400 font-bold uppercase tracking-widest text-xs mt-1">Prime Health Member</p>
+                            <div className="flex flex-wrap justify-center md:justify-start gap-4 mt-6">
+                               <div className="bg-slate-50 px-5 py-3 rounded-2xl flex items-center gap-3 border border-slate-100">
+                                  <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center"><Droplet size={18}/></div>
+                                  <div className="flex flex-col"><span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Blood Type</span><span className="text-sm font-black">O+ Positive</span></div>
+                               </div>
+                               <div className="bg-slate-50 px-5 py-3 rounded-2xl flex items-center gap-3 border border-slate-100">
+                                  <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center"><Zap size={18}/></div>
+                                  <div className="flex flex-col"><span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Activity</span><span className="text-sm font-black">Active</span></div>
+                               </div>
+                            </div>
+                         </div>
+                      </div>
+
+                      {/* Info Grid */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                         {[
+                            { title: 'Order History', icon: <Package/>, color: 'text-blue-600 bg-blue-50' },
+                            { title: 'My Health Log', icon: <ClipboardList/>, color: 'text-emerald-600 bg-emerald-50' },
+                            { title: 'Saved Address', icon: <MapPinned/>, color: 'text-rose-600 bg-rose-50' },
+                            { title: 'Payments', icon: <CreditCard/>, color: 'text-amber-600 bg-amber-50' },
+                            { title: 'Settings', icon: <Settings/>, color: 'text-slate-600 bg-slate-100' },
+                            { title: 'Logout', icon: <LogOut/>, color: 'text-red-600 bg-red-50' }
+                         ].map(item => (
+                            <button key={item.title} className="bg-white p-8 rounded-[2.5rem] border border-slate-100 flex flex-col text-left hover:shadow-lg transition-all">
+                               <div className={`w-14 h-14 ${item.color} rounded-2xl flex items-center justify-center mb-6`}>{item.icon}</div>
+                               <h4 className="font-black text-slate-800 uppercase tracking-widest text-sm">{item.title}</h4>
+                            </button>
+                         ))}
+                      </div>
+
+                      {/* Recent Manifests */}
+                      <div className="bg-white rounded-[3rem] border border-slate-100 overflow-hidden shadow-sm">
+                         <div className="p-8 border-b bg-slate-50/50 flex items-center justify-between">
+                            <h5 className="font-black text-xs uppercase tracking-widest text-slate-400">Recent Orders</h5>
+                         </div>
+                         <div className="divide-y">
+                            {orders.length === 0 ? (
+                               <div className="p-12 text-center text-slate-300 italic">No orders yet. Shop now!</div>
+                            ) : orders.map(o => (
+                               <div key={o.id} className="p-6 flex justify-between items-center hover:bg-slate-50">
+                                  <div className="flex items-center gap-4">
+                                     <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600"><CheckCircle size={18}/></div>
+                                     <p className="font-bold text-sm">Order #{o.id}</p>
+                                  </div>
+                                  <span className="text-sm font-black">₹{o.total}</span>
+                               </div>
+                            ))}
+                         </div>
+                      </div>
+                   </div>
+                )}
+
+                {activeTab === 'admin' && (
+                  <div className="bg-white p-10 md:p-16 rounded-[4rem] border shadow-2xl animate-in fade-in duration-500">
+                    <h2 className="text-3xl font-black mb-10 flex items-center gap-4"><Settings/> Stock Control</h2>
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
+                       <form onSubmit={handleAddProduct} className="bg-slate-50 p-10 rounded-[3rem] space-y-6 border h-fit">
+                          <input name="name" required placeholder="Product Title" className="w-full p-5 rounded-2xl border outline-none" />
+                          <input name="price" type="number" required placeholder="Price ₹" className="w-full p-5 rounded-2xl border outline-none" />
+                          <select name="category" className="w-full p-5 rounded-2xl border outline-none">
+                            {categories.slice(1).map(c => <option key={c}>{c}</option>)}
+                          </select>
+                          <button className="w-full bg-[#2563eb] text-white py-5 rounded-2xl font-black uppercase text-xs">Publish Item</button>
+                       </form>
+                       <div className="lg:col-span-2 space-y-4">
+                          <div className="bg-white border rounded-[3rem] overflow-hidden">
+                             {products.map(p => (
+                               <div key={p.id} className="p-6 flex items-center justify-between hover:bg-slate-50 border-b last:border-0">
+                                  <div className="flex items-center gap-4"><img src={p.image} className="w-12 h-12 object-contain" /><p className="font-bold">{p.name}</p></div>
+                                  <button onClick={() => setProducts(products.filter(x => x.id !== p.id))} className="text-red-500 p-2 hover:bg-red-50 rounded-xl"><Trash2 size={20}/></button>
+                               </div>
+                             ))}
+                          </div>
+                       </div>
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'success' && (
+                  <div className="max-w-2xl mx-auto py-24 text-center bg-white rounded-[4rem] border shadow-2xl animate-in zoom-in duration-500">
+                    <div className="w-24 h-24 bg-blue-50 text-blue-600 rounded-[3rem] flex items-center justify-center mx-auto mb-10"><CheckCircle size={56} className="animate-bounce-short"/></div>
+                    <h2 className="text-4xl font-black text-slate-800 mb-5">Order Placed!</h2>
+                    <button onClick={() => setActiveTab('store')} className="bg-slate-900 text-white py-5 px-12 rounded-[2rem] font-black uppercase tracking-widest text-xs shadow-xl">Back to Store</button>
+                  </div>
+                )}
+              </main>
+
+              {/* --- PREMIUM BOTTOM NAVIGATION (Matches Requested Image) --- */}
+              <div className={`fixed bottom-0 w-full bg-white border-t flex justify-around items-center py-4 z-[100] md:hidden transition-transform duration-300 shadow-[0_-10px_30px_rgba(0,0,0,0.03)] ${hideNavigation ? 'translate-y-full' : 'translate-y-0'}`}>
+                <button onClick={() => setActiveTab('store')} className="flex flex-col items-center gap-1 w-1/4">
+                  <div className={`transition-all ${activeTab === 'store' ? 'text-blue-600 scale-110' : 'text-slate-400'}`}>
+                    <HomeIcon size={26} fill={activeTab === 'store' ? 'currentColor' : 'none'}/>
+                  </div>
+                  <span className={`text-[10px] font-bold ${activeTab === 'store' ? 'text-blue-600' : 'text-slate-500'}`}>Home</span>
+                </button>
+                <button onClick={() => setActiveTab('categories')} className="flex flex-col items-center gap-1 w-1/4">
+                  <div className={`transition-all ${activeTab === 'categories' ? 'text-blue-600 scale-110' : 'text-slate-400'}`}>
+                    <LayoutGrid size={26} fill={activeTab === 'categories' ? 'currentColor' : 'none'}/>
+                  </div>
+                  <span className={`text-[10px] font-bold ${activeTab === 'categories' ? 'text-blue-600' : 'text-slate-500'}`}>Categories</span>
+                </button>
+                <button onClick={() => setActiveTab('profile')} className="flex flex-col items-center gap-1 w-1/4">
+                  <div className={`transition-all ${activeTab === 'profile' ? 'text-blue-600 scale-110' : 'text-slate-400'}`}>
+                    <UserCircle size={26} fill={activeTab === 'profile' ? 'currentColor' : 'none'}/>
+                  </div>
+                  <span className={`text-[10px] font-bold ${activeTab === 'profile' ? 'text-blue-600' : 'text-slate-500'}`}>Account</span>
+                </button>
+                <button onClick={() => setIsCartOpen(true)} className="flex flex-col items-center gap-1 w-1/4 relative">
+                  <div className={`text-slate-400`}>
+                    <ShoppingCart size={26}/>
+                  </div>
+                  <span className={`text-[10px] font-bold text-slate-500`}>Cart</span>
+                  {cart.length > 0 && <span className="absolute top-1 right-1/4 bg-red-500 text-[8px] w-4 h-4 rounded-full flex items-center justify-center text-white font-bold border border-white">{cart.length}</span>}
+                </button>
+              </div>
+
+              {/* Chat Modal */}
+              {isChatOpen && (
+                <div className="fixed inset-0 z-[160] flex items-center justify-center p-4 bg-[#0f172a]/70 backdrop-blur-md">
+                  <div className="relative w-full max-w-2xl bg-white rounded-[3rem] shadow-2xl flex flex-col h-[75vh] overflow-hidden border">
+                    <div className="bg-[#0f172a] p-8 text-white flex justify-between items-center">
+                      <div className="flex items-center gap-4"><MessageCircle/> <p className="font-black text-xl tracking-tight">Health Support</p></div>
+                      <button onClick={() => setIsChatOpen(false)}><X/></button>
+                    </div>
+                    <div className="flex-1 overflow-y-auto p-10 space-y-6 bg-slate-50/30">
+                      {chatMessages.map((m, i) => (
+                        <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                          <div className={`max-w-[85%] px-6 py-4 rounded-[2rem] text-sm shadow-sm ${m.role === 'user' ? 'bg-[#2563eb] text-white' : 'bg-white border text-slate-800'}`}>{m.text}</div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="p-8 border-t bg-white flex gap-4">
+                      <input value={chatInput} onChange={e => setChatInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && sendChatMessage()} className="flex-1 border p-5 rounded-3xl outline-none bg-slate-50 focus:bg-white transition-all text-sm" placeholder="Talk to our health expert..." />
+                      <button onClick={sendChatMessage} className="bg-blue-600 text-white w-16 h-16 rounded-3xl flex items-center justify-center shadow-lg active:scale-90 transition-all"><Send/></button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Floating Buttons */}
+              <div className="fixed bottom-24 md:bottom-10 right-8 z-[60] flex flex-col gap-5">
+                <button onClick={() => setIsChatOpen(true)} className="w-16 h-16 bg-[#0f172a] text-white rounded-[1.8rem] flex items-center justify-center border-4 border-white shadow-2xl active:scale-90 transition-all"><MessageCircle size={30}/></button>
+                <button onClick={initiateCall} className="w-16 h-16 bg-[#2563eb] text-white rounded-[1.8rem] flex items-center justify-center border-4 border-white shadow-2xl active:scale-90 transition-all"><Phone size={30}/></button>
+              </div>
+
+              {/* Call UI */}
+              {isCallRequesting && (
+                <div className="fixed inset-0 z-[200] bg-[#0f172a]/95 flex items-center justify-center p-8 text-white">
+                  <div className="bg-white text-slate-900 max-w-sm w-full p-16 rounded-[4rem] text-center shadow-2xl">
+                    <div className="w-24 h-24 bg-blue-50 text-blue-600 rounded-[2.5rem] flex items-center justify-center mx-auto mb-8 pulse-button"><PhoneCall size={40}/></div>
+                    <h3 className="text-2xl font-black mb-10">Connecting...</h3>
+                    <button onClick={()=>setIsCallRequesting(false)} className="w-full py-4 bg-red-50 text-red-500 rounded-xl font-bold uppercase text-[10px]">Terminate</button>
+                  </div>
+                </div>
+              )}
+
+              {adminHasIncomingCall && (
+                <div className="fixed top-28 left-1/2 -translate-x-1/2 z-[210] w-full max-w-lg px-6">
+                  <div className="bg-white rounded-[2rem] shadow-2xl border p-8 flex items-center justify-between">
+                     <div className="flex items-center gap-4"><div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center animate-pulse"><Phone/></div><p className="font-bold">Medical Expert Calling</p></div>
+                     <div className="flex gap-3"><button onClick={endCall} className="w-12 h-12 bg-red-50 text-red-500 rounded-xl flex items-center justify-center"><X/></button><button onClick={()=>{setAdminHasIncomingCall(false);setIsCallActive(true);startAudioSession();}} className="w-12 h-12 bg-blue-600 text-white rounded-xl flex items-center justify-center"><Phone/></button></div>
+                  </div>
+                </div>
+              )}
+
+              {isCallActive && (
+                <div className="fixed inset-0 z-[220] bg-slate-950 text-white flex flex-col items-center justify-center animate-in fade-in">
+                  <div className="w-48 h-48 bg-slate-900 rounded-[4rem] flex items-center justify-center border-8 border-white/5 mb-20 animate-pulse"><User size={80}/></div>
+                  <h3 className="text-3xl font-black mb-10">Live Consult Session</h3>
+                  <button onClick={endCall} className="w-24 h-24 bg-red-600 rounded-[2.5rem] flex items-center justify-center shadow-2xl active:scale-95 transition-all"><PhoneOff size={40}/></button>
+                </div>
+              )}
+
+              {/* Cart Drawer */}
+              {isCartOpen && (
+                <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-sm flex justify-end animate-in fade-in">
+                  <div className="w-full max-w-md bg-white flex flex-col shadow-2xl animate-in slide-in-from-right duration-300">
+                    <div className="bg-[#0f172a] text-white p-8 flex justify-between items-center">
+                      <h3 className="font-black text-2xl">Your Basket <span className="text-xs bg-white/20 px-3 py-1 rounded-full ml-2 font-bold">{cart.length}</span></h3>
+                      <button onClick={() => setIsCartOpen(false)} className="w-12 h-12 hover:bg-white/10 rounded-2xl flex items-center justify-center"><X size={28}/></button>
+                    </div>
+                    <div className="flex-1 overflow-y-auto p-8 space-y-6">
+                      {cart.length === 0 ? <p className="text-center text-slate-300 mt-20 font-black uppercase tracking-widest text-xs">Basket Empty</p> : cart.map(item => (
+                        <div key={item.id} className="flex gap-4 border border-slate-100 p-5 rounded-3xl bg-slate-50/50">
+                          <img src={item.image} className="w-16 h-16 object-contain mix-blend-multiply" />
+                          <div className="flex-1">
+                            <p className="font-bold text-sm text-slate-800 line-clamp-1">{item.name}</p>
+                            <p className="font-black text-lg">₹{item.price * item.quantity}</p>
+                            <div className="flex items-center gap-4 mt-3">
+                              <div className="flex items-center bg-white border rounded-xl overflow-hidden"><button onClick={() => updateQuantity(item.id, -1)} className="p-2 hover:bg-slate-50"><Minus size={14}/></button><span className="w-8 text-center font-bold">{item.quantity}</span><button onClick={() => updateQuantity(item.id, 1)} className="p-2 hover:bg-slate-50"><Plus size={14}/></button></div>
+                              <button onClick={() => removeFromCart(item.id)} className="text-[10px] font-black uppercase text-red-400 hover:text-red-600 ml-auto">Remove</button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    {cart.length > 0 && (
+                      <div className="p-10 border-t bg-white rounded-t-[3rem] shadow-xl">
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Subtotal</p>
+                        <p className="text-4xl font-black mb-8 tracking-tighter text-[#0f172a]">₹{cartTotal}</p>
+                        <button onClick={handlePlaceOrder} className="w-full bg-blue-600 text-white py-5 rounded-[2rem] font-black uppercase tracking-widest text-xs shadow-lg shadow-blue-500/30 transition-all active:scale-95">Complete Checkout</button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        };
+
+        const container = document.getElementById('root');
+        const root = createRoot(container);
+        root.render(<SatyamCareApp />);
+    </script>
+<script type="module" src="/index.tsx"></script>
+</body>
+</html>
